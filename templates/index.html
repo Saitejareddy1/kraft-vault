@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kraft. Vault — AI Tutor & Textbook Generator</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    :root {
+      --bg: #f5f7fa;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --accent: #f95700;
+      --danger: #dc2626;
+      --text: #1e293b;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 1150px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    header h1 { margin: 0; font-size: 1.8rem; color: #0f172a; }
+    header span { color: var(--accent); }
+    .badge { background: #e2e8f0; padding: 6px 12px; border-radius: 999px; font-size: 0.85rem; color: #334155; font-weight: 500; }
+    .grid { display: grid; grid-template-columns: 1fr 1.55fr; gap: 20px; }
+    @media (max-width: 850px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 18px; margin-bottom: 18px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+    .card h2 { margin-top: 0; font-size: 1.1rem; color: #0f172a; margin-bottom: 12px; }
+    input[type="text"], input[type="file"], select {
+      width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid #cbd5e1;
+      background: #f8fafc; color: var(--text); margin-bottom: 10px;
+    }
+    button {
+      background: var(--accent); color: #fff; border: none; padding: 9px 14px;
+      border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.9rem;
+    }
+    button.secondary { background: #e2e8f0; color: #1e293b; }
+    button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); padding: 3px 8px; font-size: 0.78rem; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .status { font-size: 0.82rem; color: var(--muted); margin-top: 8px; }
+    .progress-wrap { background: #e2e8f0; border-radius: 999px; height: 8px; overflow: hidden; margin-top: 10px; display: none; }
+    .progress-bar { background: var(--accent); height: 100%; width: 0%; transition: width 0.4s ease; }
+    #chatBox {
+      height: 360px; overflow-y: auto; background: #f8fafc; border: 1px solid var(--border);
+      border-radius: 8px; padding: 14px; margin-bottom: 12px;
+    }
+    .msg { margin-bottom: 14px; line-height: 1.5; }
+    .msg.user strong { color: #2563eb; }
+    .msg.bot strong.label { color: var(--accent); }
+    .msg pre { background: #eef2f6; border: 1px solid #e2e8f0; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 0.85rem; }
+    .msg code { font-family: Consolas, monospace; font-size: 0.88em; }
+    .sources { font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
+    ul.clean { list-style: none; padding: 0; margin: 0; }
+    ul.clean li { padding: 7px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-size: 0.88rem; }
+    a.dl { color: var(--accent); text-decoration: none; font-weight: 600; }
+    .flashcard {
+      background: #f8fafc; border: 1px solid var(--border); border-radius: 10px;
+      padding: 16px; margin-top: 12px; cursor: pointer; text-align: center; min-height: 110px;
+      display: flex; flex-direction: column; justify-content: center;
+    }
+    .flashcard small { color: var(--muted); margin-top: 8px; font-size: 0.75rem; }
+    .row { display: flex; gap: 8px; align-items: center; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Kraft<span>.</span> Vault</h1>
+      <div class="badge" id="chunkBadge">{{ chunk_count }} chunks indexed</div>
+    </header>
+
+    <div class="grid">
+      <div>
+        <div class="card">
+          <h2>1. Upload & Manage Sources</h2>
+          <input type="file" id="fileInput" accept=".pdf,.txt,.md" />
+          <button type="button" onclick="uploadFile()" id="uploadBtn">Upload & Index</button>
+          <div class="status" id="uploadStatus">Supported: .pdf, .txt, .md</div>
+          <ul class="clean" id="sourceList" style="margin-top:12px;">
+            {% for s in sources %}
+              <li><span>{{ s }}</span> <button type="button" class="danger" onclick="deleteSource('{{ s }}')">Remove</button></li>
+            {% else %}
+              <li style="color: var(--muted)">No files uploaded yet.</li>
+            {% endfor %}
+          </ul>
+        </div>
+
+        <div class="card">
+          <h2>2. Generate Textbook PDF</h2>
+          <select id="sourceSelect">
+            <option value="ALL">ALL sources combined</option>
+            {% for s in sources %}
+              <option value="{{ s }}">{{ s }}</option>
+            {% endfor %}
+          </select>
+          <input type="text" id="bookTitle" placeholder="Textbook title (e.g. Signals & Systems)" />
+          <button type="button" onclick="generateBook()" id="genBtn">Generate Zero-Omission PDF</button>
+          <div class="progress-wrap" id="progressWrap"><div class="progress-bar" id="progressBar"></div></div>
+          <div class="status" id="genStatus">Runs the 3-pass audit & chapter pipeline.</div>
+        </div>
+
+        <div class="card">
+          <h2>3. Generated Textbooks</h2>
+          <ul class="clean" id="pdfList">
+            {% for p in pdfs %}
+              <li><span>{{ p }}</span> <a class="dl" href="/outputs/{{ p }}">Download</a></li>
+            {% else %}
+              <li style="color: var(--muted)">No PDFs generated yet.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
+            <h2 style="margin:0;">AI Personal Tutor</h2>
+            <select id="chatSource" style="width: auto; margin-bottom: 0; padding: 5px 8px; font-size: 0.85rem;">
+              <option value="ALL">All sources</option>
+              {% for s in sources %}
+                <option value="{{ s }}">{{ s }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div id="chatBox">
+            <div class="msg bot"><strong class="label">Kraft. Vault:</strong> Ask me anything about your uploaded notes or PDFs. I'll explain it step-by-step with formulas and diagrams.</div>
+          </div>
+          <div class="row">
+            <input type="text" id="questionInput" placeholder="Ask your tutor a question..." style="margin-bottom:0;" onkeydown="if(event.key==='Enter') askTutor()" />
+            <button type="button" onclick="askTutor()" id="askBtn">Ask</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Quick Quiz & Flashcards</h2>
+          <div class="row">
+            <button type="button" onclick="loadQuiz('flashcards')" id="fcBtn">Generate Flashcards</button>
+            <button type="button" class="secondary" onclick="loadQuiz('quiz')" id="qzBtn">Generate Quiz</button>
+            <button type="button" class="secondary" onclick="nextCard()" id="nextBtn" style="display:none; margin-left:auto;">Next &rarr;</button>
+          </div>
+          <div id="quizArea">
+            <div class="status">Pulls questions from your selected Tutor source above.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let quizCards = [];
+    let cardIdx = 0;
+    let showingBack = false;
+
+    function syncSources(sources) {
+      const sel1 = document.getElementById("sourceSelect");
+      const sel2 = document.getElementById("chatSource");
+      const list = document.getElementById("sourceList");
+
+      sel1.innerHTML = '<option value="ALL">ALL sources combined</option>';
+      sel2.innerHTML = '<option value="ALL">All sources</option>';
+      sources.forEach(s => {
+        sel1.innerHTML += `<option value="${s}">${s}</option>`;
+        sel2.innerHTML += `<option value="${s}">${s}</option>`;
+      });
+
+      if (!sources.length) {
+        list.innerHTML = '<li style="color: var(--muted)">No files uploaded yet.</li>';
+      } else {
+        list.innerHTML = sources.map(s =>
+          `<li><span>${s}</span> <button type="button" class="danger" onclick="deleteSource('${s}')">Remove</button></li>`
+        ).join("");
+      }
+    }
+
+    function refreshPdfs(pdfs) {
+      const list = document.getElementById("pdfList");
+      if (!pdfs.length) {
+        list.innerHTML = '<li style="color: var(--muted)">No PDFs generated yet.</li>';
+        return;
+      }
+      list.innerHTML = pdfs.map(p =>
+        `<li><span>${p}</span> <a class="dl" href="/outputs/${encodeURIComponent(p)}">Download</a></li>`
+      ).join("");
+    }
+
+    async function uploadFile() {
+      const input = document.getElementById("fileInput");
+      const status = document.getElementById("uploadStatus");
+      const btn = document.getElementById("uploadBtn");
+      if (!input.files.length) { status.textContent = "Please choose a file first."; return; }
+
+      const formData = new FormData();
+      formData.append("file", input.files[0]);
+      btn.disabled = true;
+      status.textContent = "Uploading & indexing into ChromaDB...";
+
+      try {
+        const res = await fetch("/upload", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Upload failed");
+        status.textContent = data.message;
+        document.getElementById("chunkBadge").textContent = `${data.chunk_count} chunks indexed`;
+        syncSources(data.sources);
+        input.value = "";
+      } catch (err) {
+        status.textContent = "Error: " + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function deleteSource(name) {
+      if (!confirm(`Remove "${name}" from Kraft. Vault?`)) return;
+      const res = await fetch("/delete_source", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source: name }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        document.getElementById("chunkBadge").textContent = `${data.chunk_count} chunks indexed`;
+        syncSources(data.sources);
+        document.getElementById("uploadStatus").textContent = data.message;
+      }
+    }
+
+    async function generateBook() {
+      const source = document.getElementById("sourceSelect").value;
+      const title = document.getElementById("bookTitle").value.trim() || "Study Guide";
+      const status = document.getElementById("genStatus");
+      const btn = document.getElementById("genBtn");
+      const wrap = document.getElementById("progressWrap");
+      const bar = document.getElementById("progressBar");
+
+      btn.disabled = true;
+      wrap.style.display = "block";
+      bar.style.width = "5%";
+      status.textContent = "Starting 3-pass pipeline...";
+
+      try {
+        const res = await fetch("/generate_textbook", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ source, title }),
+        });
+        const { job_id } = await res.json();
+
+        const poll = setInterval(async () => {
+          const r = await fetch(`/job_status/${job_id}`);
+          const job = await r.json();
+          bar.style.width = `${job.progress || 0}%`;
+          status.textContent = job.message;
+
+          if (job.status === "done") {
+            clearInterval(poll);
+            refreshPdfs(job.pdfs);
+            btn.disabled = false;
+          } else if (job.status === "error") {
+            clearInterval(poll);
+            btn.disabled = false;
+          }
+        }, 1500);
+      } catch (err) {
+        status.textContent = "Error: " + err.message;
+        btn.disabled = false;
+      }
+    }
+
+    async function askTutor() {
+      const input = document.getElementById("questionInput");
+      const source = document.getElementById("chatSource").value;
+      const box = document.getElementById("chatBox");
+      const btn = document.getElementById("askBtn");
+      const q = input.value.trim();
+      if (!q) return;
+
+      box.innerHTML += `<div class="msg user"><strong>You:</strong> ${q.replace(/</g, "&lt;")}</div>`;
+      input.value = "";
+      btn.disabled = true;
+      box.scrollTop = box.scrollHeight;
+
+      try {
+        const res = await fetch("/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: q, source }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Error answering");
+        const rendered = typeof marked !== "undefined" ? marked.parse(data.answer) : data.answer.replace(/</g, "&lt;");
+        const srcText = data.sources && data.sources.length ? `<div class="sources">Sources: ${data.sources.join(", ")}</div>` : "";
+        box.innerHTML += `<div class="msg bot"><strong class="label">Kraft. Vault:</strong>${rendered}${srcText}</div>`;
+      } catch (err) {
+        box.innerHTML += `<div class="msg bot"><strong>Error:</strong> ${err.message}</div>`;
+      } finally {
+        btn.disabled = false;
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+
+    async function loadQuiz(mode) {
+      const source = document.getElementById("chatSource").value;
+      const area = document.getElementById("quizArea");
+      area.innerHTML = `<div class="status">Generating ${mode}...</div>`;
+      document.getElementById("nextBtn").style.display = "none";
+
+      try {
+        const res = await fetch("/generate_quiz", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ source, mode }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed");
+        quizCards = data.cards;
+        cardIdx = 0;
+        showingBack = false;
+        renderCard();
+      } catch (err) {
+        area.innerHTML = `<div class="status">Error: ${err.message}</div>`;
+      }
+    }
+
+    function renderCard() {
+      const area = document.getElementById("quizArea");
+      if (!quizCards.length) return;
+      const c = quizCards[cardIdx];
+      document.getElementById("nextBtn").style.display = quizCards.length > 1 ? "inline-block" : "none";
+      area.innerHTML = `
+        <div class="flashcard" onclick="flipCard()">
+          <div><strong>${showingBack ? "Answer:" : "Question:"}</strong><br/>${showingBack ? c.back : c.front}</div>
+          <small>Card ${cardIdx + 1} of ${quizCards.length} — Click to flip</small>
+        </div>`;
+    }
+
+    function flipCard() {
+      showingBack = !showingBack;
+      renderCard();
+    }
+
+    function nextCard() {
+      cardIdx = (cardIdx + 1) % quizCards.length;
+      showingBack = false;
+      renderCard();
+    }
+  </script>
+</body>
+</html>
